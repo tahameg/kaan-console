@@ -15,6 +15,9 @@ typedef struct {
   GroupId grp;
   int spin;      /* propeller: rotates about x through pivot */
   V3 pivot;
+  float *cpu_v;  /* CPU copy (6 floats / vertex) kept for OBJ export */
+  unsigned short *cpu_i;
+  int cpu_nv;
 } Part;
 
 typedef struct {
@@ -45,6 +48,12 @@ typedef struct {
 
 void model_build_jet(Model *m, const char *tail_text, float target_radius);
 void model_build_drone(Model *m, const DroneShape *s, float target_radius);
+/* Load a mesh from OBJ instead of the procedural build. Object / group / material names pick the
+ * part: "weapons", "engine", "radar", "fuel", "prop", "decal" (else body) and "glass", "dark",
+ * "skin_dark", "glow", "prop" (else skin) — e.g. "o radar", "g body.glass". 0 = ok. */
+int  model_load_obj(Model *m, const char *path, float target_radius);
+/* Write a model's parts as OBJ with those names (decal text/flag quads are skipped). 0 = ok. */
+int  model_export_obj(const Model *m, const char *path);
 /* root-space → world: position + attitude (roll about x, pitch about z) */
 M4 model_root_matrix(V3 pos, float roll, float pitch);
 /* model (mesh) space → root space */

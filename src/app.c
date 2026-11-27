@@ -586,7 +586,7 @@ static void panel_content(App *a, Pen *p, const char **key) {
       return;
     }
     const char *sub = FMT("%s  %s", d->callsign, d->type);
-    static char subb[96]; snprintf(subb, sizeof subb, "%s", sub);
+    static char subb[256]; snprintf(subb, sizeof subb, "%s", sub);
     if (a->comp < 0) {
       p_head(p, "UAV STATUS", subb, "SIDE", "/ Y-Z ANGLE");
       Cell c[] = { CL("RPM %", S(0, "%.1f", t.rpm), pct(t.rpm, 0, 105)), CL("TEMP C", S(1, "%.0f", t.temp), pct(t.temp, 0, 140)),
@@ -1005,20 +1005,34 @@ void app_frame(App *a, float dt) {
 }
 
 /* ======================= lifecycle ======================= */
-App *app_create(void) {
+/* <asset_dir>/<id>.obj replaces the procedural model when present */
+static int try_asset(Model *m, const char *dir, const char *id, float radius) {
+  if (!dir) return 0;
+  char path[512]; snprintf(path, sizeof path, "%s/%s.obj", dir, id);
+  if (model_load_obj(m, path, radius)) return 0;
+  fprintf(stderr, "model: %s\n", path);
+  return 1;
+}
+
+App *app_create(const char *assets) {
   App *a = calloc(1, sizeof *a);
   scene_init();
   ui_init(scene_font_texture());
-  model_build_jet(&a->kaan, "TC-KAAN", 11);
+  if (!try_asset(&a->kaan, assets, "kaan", 11)) model_build_jet(&a->kaan, "TC-KAAN", 11);
   scene_make_icon(&a->kaan);
-  for (int i = 0; i < DRONE_COUNT; i++) { model_build_drone(&a->drones[i], &DRONES[i].shape, 11); scene_make_icon(&a->drones[i]); }
+  for (int i = 0; i < DRONE_COUNT; i++) {
+    if (!try_asset(&a->drones[i], assets, DRONES[i].id, 11)) model_build_drone(&a->drones[i], &DRONES[i].shape, 11);
+    scene_make_icon(&a->drones[i]);
+  }
   for (int i = 0; i < FIGHTER_COUNT; i++) {
     const FighterInfo *f = &FIGHTERS[i];
     a->fighters[i].slot = v3(f->slot[0], f->slot[1], f->slot[2]);
     a->fighters[i].phase = i * 2.3f;
     if (i == 0) { a->fighters[i].model = &a->kaan; continue; }
-    if (f->tail_text) model_build_jet(&a->others[i], f->tail_text, 11 * f->real_length / 21);
-    else model_build_drone(&a->others[i], &f->shape, 11 * f->real_length / 21);
+    float rad = 11 * f->real_length / 21;
+    if (try_asset(&a->others[i], assets, f->id, rad)) {}
+    else if (f->tail_text) model_build_jet(&a->others[i], f->tail_text, rad);
+    else model_build_drone(&a->others[i], &f->shape, rad);
     a->fighters[i].model = &a->others[i];
   }
   a->mode = MODE_OVERVIEW; a->view = VIEW_SIDE; a->comp = -1; a->vehicle = VEH_KAAN;
@@ -1030,6 +1044,19 @@ App *app_create(void) {
 }
 
 int app_quit_requested(App *a) { return a->quit; }
+
+void app_export_models(App *a, const char *dir) {
+  char path[512];
+  snprintf(path, sizeof path, "%s/kaan.obj", dir); if (!model_export_obj(&a->kaan, path)) printf("%s\n", path);
+  for (int i = 0; i < DRONE_COUNT; i++) {
+    snprintf(path, sizeof path, "%s/%s.obj", dir, DRONES[i].id);
+    if (!model_export_obj(&a->drones[i], path)) printf("%s\n", path);
+  }
+  for (int i = 1; i < FIGHTER_COUNT; i++) {
+    snprintf(path, sizeof path, "%s/%s.obj", dir, FIGHTERS[i].id);
+    if (!model_export_obj(&a->others[i], path)) printf("%s\n", path);
+  }
+}
 
 void app_command(App *a, const char *cmd) {
   char w1[32] = { 0 }, w2[32] = { 0 };

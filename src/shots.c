@@ -1,6 +1,8 @@
 /* Headless screenshot tool: drives the app with scripted commands on an off-screen EGL surface.
  *   kaan-shots <out-dir>                      built-in tour of every screen
- *   kaan-shots <out-dir> "<cmd>@<sec>" ...   custom: run cmd, simulate sec seconds, save a shot */
+ *   kaan-shots <out-dir> "<name>|<cmd>@<sec>;..." ...   custom steps, then save <name>.png
+ *   kaan-shots --assets <dir> ...             load <id>.obj overrides from dir
+ *   kaan-shots --export-obj <dir>             write every procedural model as OBJ */
 #include "platform.h"
 #include "app.h"
 #include "png.h"
@@ -25,7 +27,7 @@ static void advance(App *app, float sec) { for (float t = 0; t < sec; t += 1 / 6
 static void save(const char *dir, const char *name) {
   unsigned char *px = malloc(APP_W * APP_H * 4);
   glReadPixels(0, 0, APP_W, APP_H, GL_RGBA, GL_UNSIGNED_BYTE, px);
-  char path[256]; snprintf(path, sizeof path, "%s/%s.png", dir, name);
+  char path[1024]; snprintf(path, sizeof path, "%s/%s.png", dir, name);
   if (!png_write_gl(path, APP_W, APP_H, px)) printf("%s\n", path);
   free(px);
 }
@@ -46,12 +48,20 @@ static void run(App *app, const char *dir, const char *spec) {
 }
 
 int main(int argc, char **argv) {
-  const char *dir = argc > 1 ? argv[1] : "shots";
+  const char *assets = NULL, *export_dir = NULL;
+  int ai = 1;
+  while (ai + 1 < argc && argv[ai][0] == '-' && argv[ai][1] == '-') {
+    if (!strcmp(argv[ai], "--assets")) assets = argv[ai + 1];
+    else if (!strcmp(argv[ai], "--export-obj")) export_dir = argv[ai + 1];
+    ai += 2;
+  }
+  const char *dir = ai < argc ? argv[ai++] : "shots";
   PlatformConfig cfg = { APP_W, APP_H, "shots", 4 };
   Platform *p = platform_create(&cfg);
   if (!p) return 1;
-  App *app = app_create();
-  if (argc > 2) for (int i = 2; i < argc; i++) run(app, dir, argv[i]);
+  App *app = app_create(assets);
+  if (export_dir) { app_export_models(app, export_dir); app_destroy(app); platform_destroy(p); return 0; }
+  if (ai < argc) for (int i = ai; i < argc; i++) run(app, dir, argv[i]);
   else for (size_t i = 0; i < sizeof TOUR / sizeof *TOUR; i++) run(app, dir, TOUR[i]);
   app_destroy(app);
   platform_destroy(p);

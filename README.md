@@ -1,17 +1,31 @@
 # KAAN Flight Console
 
-C11 + OpenGL ES 2.0 + EGL ile yazılmış etkileşimli 3B uçuş konsolu demosu. GLFW/SDL yok; pencere ve çizim yüzeyi tek bir arayüzün (`include/platform.h`) arkasında.
+C11 + OpenGL ES 2.0 + EGL ile yazılmış etkileşimli 3B uçuş konsolu demosu.
+
+**Bağımlılık yok.** Yalnızca işletim sisteminin grafik/pencere arayüzleri (EGL, GLESv2, X11) ve libc/libm kullanılır. Gerekenlerin en küçük hâlleri kodun içinde: TrueType okuyucu + SDF font üretici (`tools/bakefont.c`), OBJ okuyucu/yazıcı (`src/obj.c`, `src/models.c`), PNG yazıcı (`src/png.c`), matris matematiği (`src/mathx.h`). Pencere ve çizim yüzeyi tek bir arayüzün (`include/platform.h`) arkasında.
 
 ![Overview](docs/overview-side.png)
 
 ## Derleme ve çalıştırma (Linux)
 
-Gerekenler: `cmake`, bir C derleyicisi, `libegl-dev`, `libgles2-dev`, `libx11-dev`.
+Gerekenler: bir C derleyicisi, `make` ve EGL / GLES2 / X11 başlıkları (`libegl-dev`, `libgles2-dev`, `libx11-dev`).
 
 ```bash
-cmake -S . -B build && cmake --build build -j
+make                          # build/kaan-console, build/kaan-shots
 ./build/kaan-console          # 1600x900 pencere, F12 = ekran görüntüsü (shots/)
-./build/kaan-shots shots      # pencere açmadan tüm ekranların görüntüsü (EGL pbuffer)
+make shots                    # pencere açmadan tüm ekranların görüntüsü (EGL pbuffer)
+```
+
+## Kendi modellerini kullanmak (OBJ)
+
+`assets/<id>.obj` varsa o model kodla üretilenin yerine geçer (`./build/kaan-console <klasör>` ile başka klasör). Kimlikler: `kaan`, `kizilelma`, `anka3`, `akinci`, `tb3`, `tb2`, `aksungur`, `anka`, `simsek`, `kaan2`, `viper1`, `viper2`, `hurjet`. Eksen: +x burun, +y yukarı; boyut otomatik ölçeklenir.
+
+Parçalar `o` / `g` / `usemtl` adlarından seçilir: adında `weapons`, `engine`, `radar`, `fuel` geçenler STATUS'taki bileşenler olur, `prop` pervane, gerisi gövde. Malzeme: `glass`, `dark`, `skin_dark`, `glow` (yoksa gövde boyası). Örnek: `o radar`, `g body.glass`.
+
+Başlangıç noktası olarak mevcut modelleri dışa aktar:
+
+```bash
+build/kaan-shots --export-obj assets
 ```
 
 Tek çözünürlük: 1600×900, pencere boyutu değişmez.
@@ -40,6 +54,8 @@ Tüm sayılar uydurma demo verisidir.
 | `src/ui2d.c` | 2B çizim: kenar yumuşatmalı çizgi, dolgu, SDF metin |
 | `src/models.c`, `src/geom.c` | Kodla üretilen uçak modelleri |
 | `src/data.c` | Filo verisi ve sahte telemetri |
+| `src/obj.c` | Minimal OBJ okuyucu (v, vn, f; çokgenler üçgenlenir; negatif indisler) |
+| `src/png.c` | Minimal PNG yazıcı (sıkıştırmasız deflate blokları) |
 | `src/font_data.h` | Gömülü SDF font atlası (`tools/bakefont.c` ile NotoSans-Bold'dan üretildi) |
 
 ## Başka platforma taşımak
@@ -48,11 +64,10 @@ Tüm sayılar uydurma demo verisidir.
 
 ## Font
 
-Çalışma anında font bağımlılığı yok. Atlası yeniden üretmek için:
+Çalışma anında font dosyası gerekmez; atlas koda gömülü. `tools/bakefont.c` kendi TrueType okuyucusuyla (cmap 4, glyf basit + bileşik) çizgileri çıkarır ve SDF üretir. Başka bir fontla yeniden üretmek için:
 
 ```bash
-cc tools/bakefont.c $(pkg-config --cflags --libs freetype2) -o bakefont
-./bakefont /usr/share/fonts/truetype/noto/NotoSans-Bold.ttf > src/font_data.h
+make font FONT=/yol/font.ttf
 ```
 
 Noto Sans: SIL Open Font License.

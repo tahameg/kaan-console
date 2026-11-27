@@ -7,7 +7,12 @@
 
 typedef struct App App;
 
-App *app_create(void);                 /* needs a current ES 2.0 context of APP_W x APP_H */
+/* needs a current ES 2.0 context of APP_W x APP_H. asset_dir (may be NULL): <id>.obj files there
+ * replace the procedural models (ids: kaan, kizilelma, anka3, akinci, tb3, tb2, aksungur, anka,
+ * simsek, kaan2, viper1, viper2, hurjet) */
+App *app_create(const char *asset_dir);
+/* writes every procedural model as <dir>/<id>.obj (a starting point for real assets) */
+void app_export_models(App *a, const char *dir);
 void app_event(App *a, const PlatformEvent *ev);
 void app_frame(App *a, float dt);      /* update + render one frame */
 int  app_quit_requested(App *a);

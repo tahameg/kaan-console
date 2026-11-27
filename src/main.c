@@ -1,4 +1,5 @@
-/* Windowed entry point: platform surface + event loop. F12 saves a screenshot to shots/. */
+/* Windowed entry point: platform surface + event loop. F12 saves a screenshot to shots/.
+ *   kaan-console [asset-dir]   (default "assets": <id>.obj files there replace procedural models) */
 #include "platform.h"
 #include "app.h"
 #include "png.h"
@@ -6,11 +7,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-int main(void) {
+int main(int argc, char **argv) {
   PlatformConfig cfg = { APP_W, APP_H, "KAAN Flight Console", 4 };
   Platform *p = platform_create(&cfg);
   if (!p) return 1;
-  App *app = app_create();
+  App *app = app_create(argc > 1 ? argv[1] : "assets");   /* optional OBJ overrides */
   double last = platform_time(p);
   int shot = 0;
   for (;;) {

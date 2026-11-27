@@ -1,6 +1,9 @@
 #include "models.h"
 #include "geom.h"
 #include "font.h"
+#include "obj.h"
+#include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 #include <float.h>
 
@@ -9,7 +12,9 @@ typedef struct { MeshData md; MatId mat; GroupId grp; int spin; V3 pivot; } PB;
 typedef struct { PB p[48]; int n; } Builder;
 
 static MeshData *get(Builder *b, MatId mat, GroupId grp) {
-  for (int i = 0; i < b->n; i++) if (!b->p[i].spin && b->p[i].mat == mat && b->p[i].grp == grp) return &b->p[i].md;
+  for (int i = 0; i < b->n; i++)
+    if (!b->p[i].spin && b->p[i].mat == mat && b->p[i].grp == grp && b->p[i].md.nv < 60000) return &b->p[i].md;
+  if (b->n >= 48) { fprintf(stderr, "model: too many parts\n"); exit(1); }
   PB *p = &b->p[b->n++]; memset(p, 0, sizeof *p); p->mat = mat; p->grp = grp;
   return &p->md;
 }
@@ -63,7 +68,7 @@ static void finish(Builder *b, Model *m, V3 nose, float target) {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, q->ibo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(unsigned short) * p->md.ni, p->md.idx, GL_STATIC_DRAW);
     q->count = p->md.ni; q->mat = p->mat; q->grp = p->grp; q->spin = p->spin; q->pivot = p->pivot;
-    md_free(&p->md);
+    q->cpu_v = p->md.v; q->cpu_i = p->md.idx; q->cpu_nv = p->md.nv;   /* ownership moves to the part */
   }
 }
 
@@ -263,4 +268,69 @@ void model_build_drone(Model *m, const DroneShape *s, float target) {
     geom_ellipsoid(get(&b, MAT_GLASS, GRP_BODY), v3(nx - L * s->canopy_at, R * .62f, 0), v3(L * s->canopy_len, R * .5f, R * .48f), 32, 16, m4id());
   if (s->chin_intake) geom_box(get(&b, MAT_DARK, GRP_BODY), v3(L * .1f, R * .55f, R * .95f), T(nx - L * .34f, -R * .72f, 0));
   finish(&b, m, v3(nx + 0.15f, 0, 0), target);
+}
+
+/* ---------------- OBJ in / out ---------------- */
+static const char *GRP_NAME[GRP_COUNT] = { "body", "decal", "prop", "weapons", "engine", "radar", "fuel" };
+static const char *MAT_NAME[MAT_COUNT] = { "skin", "skin_dark", "dark", "glass", "glow", "prop", "flag", "text" };
+
+static void name_to_part(const char *name, MatId *mat, GroupId *grp) {
+  char low[128]; size_t i = 0;
+  for (; name[i] && i < sizeof low - 1; i++) low[i] = (char)(name[i] >= 'A' && name[i] <= 'Z' ? name[i] + 32 : name[i]);
+  low[i] = 0;
+  *grp = GRP_BODY;
+  for (int g = GRP_COUNT - 1; g > 0; g--) if (strstr(low, GRP_NAME[g])) { *grp = (GroupId)g; break; }
+  *mat = MAT_SKIN;
+  if (strstr(low, "skin_dark")) *mat = MAT_SKIN_DARK;
+  else if (strstr(low, "glass") || strstr(low, "canopy")) *mat = MAT_GLASS;
+  else if (strstr(low, "glow")) *mat = MAT_GLOW;
+  else if (strstr(low, "dark")) *mat = MAT_DARK;
+  else if (*grp == GRP_PROP || strstr(low, "prop")) *mat = MAT_PROP;
+}
+
+typedef struct { Builder *b; V3 nose; } ObjCtx;
+static void obj_tri(void *vctx, const char *name, const V3 p[3], const V3 n[3], int has_n) {
+  ObjCtx *c = vctx;
+  MatId mat; GroupId grp;
+  name_to_part(name, &mat, &grp);
+  MeshData *md = get(c->b, mat, grp);
+  V3 fn = v3norm(v3cross(v3sub(p[1], p[0]), v3sub(p[2], p[0])));
+  int base = md->nv;
+  for (int k = 0; k < 3; k++) {
+    md_vertex(md, p[k], has_n ? v3norm(n[k]) : fn);
+    if (p[k].x > c->nose.x) c->nose = p[k];
+  }
+  md_tri(md, base, base + 1, base + 2);
+}
+
+int model_load_obj(Model *m, const char *path, float target) {
+  Builder b = { 0 };
+  ObjCtx c = { &b, v3(-1e30f, 0, 0) };
+  if (obj_read(path, obj_tri, &c)) return 1;
+  int any = 0;
+  for (int i = 0; i < b.n; i++) any |= b.p[i].md.ni > 0;
+  if (!any) return 1;
+  finish(&b, m, v3(c.nose.x, c.nose.y, 0), target);
+  return 0;
+}
+
+int model_export_obj(const Model *m, const char *path) {
+  FILE *f = fopen(path, "w");
+  if (!f) return 1;
+  fprintf(f, "# exported by kaan-console (model space, +x forward, +y up)\n");
+  int base = 1;
+  for (int i = 0; i < m->nparts; i++) {
+    const Part *p = &m->parts[i];
+    if (p->mat == MAT_FLAG || p->mat == MAT_TEXT || !p->cpu_v) continue;
+    fprintf(f, "o %s.%s\n", GRP_NAME[p->grp], MAT_NAME[p->mat]);
+    for (int k = 0; k < p->cpu_nv; k++) fprintf(f, "v %.5f %.5f %.5f\n", p->cpu_v[6 * k], p->cpu_v[6 * k + 1], p->cpu_v[6 * k + 2]);
+    for (int k = 0; k < p->cpu_nv; k++) fprintf(f, "vn %.4f %.4f %.4f\n", p->cpu_v[6 * k + 3], p->cpu_v[6 * k + 4], p->cpu_v[6 * k + 5]);
+    for (int k = 0; k < p->count; k += 3) {
+      int a = base + p->cpu_i[k], bb = base + p->cpu_i[k + 1], cc = base + p->cpu_i[k + 2];
+      fprintf(f, "f %d//%d %d//%d %d//%d\n", a, a, bb, bb, cc, cc);
+    }
+    base += p->cpu_nv;
+  }
+  fclose(f);
+  return 0;
 }
